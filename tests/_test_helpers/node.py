@@ -1,4 +1,5 @@
 from abc import ABC
+import hashlib
 import json
 import os
 from typing import (
@@ -65,6 +66,29 @@ def get_existed_container(client: docker.client.DockerClient, node_name: str):
     except NotFound:
         return None
      
+MANAGED_LABEL_KEY = "conflux_web3.test_node"
+MANAGED_LABEL_VALUE = "local"
+CONFIG_DIGEST_LABEL_KEY = "conflux_web3.config_digest"
+
+
+def _compute_volumes_digest(volumes: Dict[str, Dict[str, str]]) -> str:
+    hasher = hashlib.sha256()
+    for source, spec in sorted(volumes.items(), key=lambda item: item[1]["bind"]):
+        hasher.update(spec["bind"].encode("utf-8"))
+        hasher.update(b"\0")
+        hasher.update(spec.get("mode", "rw").encode("utf-8"))
+        hasher.update(b"\0")
+        with open(source, "rb") as f:
+            hasher.update(f.read())
+        hasher.update(b"\0")
+    return hasher.hexdigest()
+
+
+def _is_managed_container(container) -> bool:
+    labels = (container.attrs or {}).get("Config", {}).get("Labels") or {}
+    return labels.get(MANAGED_LABEL_KEY) == MANAGED_LABEL_VALUE
+
+
 def _container_matches(
     client: docker.client.DockerClient,
     container,
@@ -73,12 +97,21 @@ def _container_matches(
     internal_port: int,
     host_ip: str,
     host_port: int,
+    config_digest: str,
 ) -> bool:
     if container.status != "running":
         return False
 
     attrs = container.attrs or {}
-    if attrs.get("Config", {}).get("Image") != image_name:
+    config = attrs.get("Config", {})
+    labels = config.get("Labels") or {}
+    if (
+        labels.get(MANAGED_LABEL_KEY) != MANAGED_LABEL_VALUE
+        or labels.get(CONFIG_DIGEST_LABEL_KEY) != config_digest
+    ):
+        return False
+
+    if config.get("Image") != image_name:
         return False
 
     try:
@@ -159,6 +192,7 @@ class LocalNode(BaseNode):
         host_port = INTERNAL_PORT + index
         self._url = f"http://{LOCAL_HOST}:{host_port}"
         self._client = docker.from_env()
+        config_digest = _compute_volumes_digest(DEV_VOLUMES)
         container = get_existed_container(self._client, self._node_name)
         
         if container and _container_matches(
@@ -169,16 +203,28 @@ class LocalNode(BaseNode):
             INTERNAL_PORT,
             LOCAL_HOST,
             host_port,
+            config_digest,
         ):
             self._container = container
         else:
             if container:
+                if not _is_managed_container(container):
+                    raise RuntimeError(
+                        f"Existing container {self._node_name!r} is not managed by "
+                        f"python-conflux-sdk tests (missing label "
+                        f"{MANAGED_LABEL_KEY}={MANAGED_LABEL_VALUE}); remove it manually "
+                        f"(`docker rm -f {self._node_name}`) or use a different node_name."
+                    )
                 container.remove(force=True)  # type: ignore
             pull_image(self._client, self._image_name)
             self._container = self._client.containers.run(self._image_name, 
                                                         name=self._node_name, 
                                                         detach=True, 
                                                         # auto_remove=True,
+                                                        labels={
+                                                            MANAGED_LABEL_KEY: MANAGED_LABEL_VALUE,
+                                                            CONFIG_DIGEST_LABEL_KEY: config_digest,
+                                                        },
                                                         volumes=DEV_VOLUMES,  # type: ignore
                                                         ports={
                                                             f"{INTERNAL_PORT}/tcp": (LOCAL_HOST, host_port)

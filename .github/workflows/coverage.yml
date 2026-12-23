@@ -4,6 +4,10 @@ on:
   push:
     branches: ["v1"]
 
+concurrency:
+  group: coverage-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
