@@ -4,6 +4,7 @@ import os
 from typing import (
     Dict,
     List,
+    Optional,
 )
 import time
 import urllib3
@@ -15,6 +16,7 @@ from docker.errors import (
 )
 
 from cfx_account import Account
+from cfx_utils.types import Drip
 from conflux_web3 import (
     Web3,
 )
@@ -63,6 +65,55 @@ def get_existed_container(client: docker.client.DockerClient, node_name: str):
     except NotFound:
         return None
      
+def _container_matches(
+    client: docker.client.DockerClient,
+    container,
+    image_name: str,
+    volumes: Dict[str, Dict[str, str]],
+    internal_port: int,
+    host_ip: str,
+    host_port: int,
+) -> bool:
+    if container.status != "running":
+        return False
+
+    attrs = container.attrs or {}
+    if attrs.get("Config", {}).get("Image") != image_name:
+        return False
+
+    try:
+        expected_image = client.images.get(image_name)
+    except ImageNotFound:
+        return False
+    if attrs.get("Image") != expected_image.id:
+        return False
+
+    actual_mounts = {
+        (
+            os.path.realpath(mount.get("Source", "")),
+            mount.get("Destination"),
+            bool(mount.get("RW")),
+        )
+        for mount in attrs.get("Mounts", [])
+    }
+    for source, spec in volumes.items():
+        expected_mount = (
+            os.path.realpath(source),
+            spec["bind"],
+            spec.get("mode", "rw") != "ro",
+        )
+        if expected_mount not in actual_mounts:
+            return False
+
+    port_bindings = (attrs.get("HostConfig", {}).get("PortBindings") or {}).get(
+        f"{internal_port}/tcp"
+    ) or []
+    return any(
+        binding.get("HostIp") == host_ip and str(binding.get("HostPort")) == str(host_port)
+        for binding in port_bindings
+    )
+
+
 def connect_to_server(url: str):
     # http = urllib3.PoolManager()
     payload = {
@@ -77,9 +128,12 @@ def connect_to_server(url: str):
     data = json.dumps(payload)
     http = urllib3.PoolManager()
     res = http.request('POST', url, body=data, headers=header, retries=False)
-    result = json.loads(res.data)["result"]
-    
-    return result
+    if res.status != 200:
+        raise urllib3.exceptions.HTTPError(f"Unexpected HTTP status: {res.status}")
+    body = json.loads(res.data)
+    if not isinstance(body, dict) or "result" not in body:
+        raise ValueError(f"Unexpected cfx_getStatus response: {body!r}")
+    return body["result"]
 
 class BaseNode(ABC):
     _url: str
@@ -107,9 +161,19 @@ class LocalNode(BaseNode):
         self._client = docker.from_env()
         container = get_existed_container(self._client, self._node_name)
         
-        if container:
+        if container and _container_matches(
+            self._client,
+            container,
+            self._image_name,
+            DEV_VOLUMES,
+            INTERNAL_PORT,
+            LOCAL_HOST,
+            host_port,
+        ):
             self._container = container
         else:
+            if container:
+                container.remove(force=True)  # type: ignore
             pull_image(self._client, self._image_name)
             self._container = self._client.containers.run(self._image_name, 
                                                         name=self._node_name, 
@@ -117,7 +181,7 @@ class LocalNode(BaseNode):
                                                         # auto_remove=True,
                                                         volumes=DEV_VOLUMES,  # type: ignore
                                                         ports={
-                                                            f"{INTERNAL_PORT}/tcp": f"{host_port}"
+                                                            f"{INTERNAL_PORT}/tcp": (LOCAL_HOST, host_port)
                                                         })  # type: ignore
         self._wait_for_start()
 
@@ -132,17 +196,38 @@ class LocalNode(BaseNode):
         max_try = 120
         print("starting test node")
         # time.sleep(10)
-        
+        last_error: Optional[Exception] = None
+
         for _ in range(max_try):
             try:
                 status = connect_to_server(self.url)
-                if int(status["latestConfirmed"], 16) >= 1:
-                    break
-            except Exception:
-                pass
+            except (urllib3.exceptions.HTTPError, OSError) as err:
+                last_error = err
+                time.sleep(interval)
+                continue
+
+            last_error = None
+            if (
+                not isinstance(status, dict)
+                or "latestConfirmed" not in status
+                or "latestState" not in status
+            ):
+                raise ValueError(f"Malformed cfx_getStatus response: {status!r}")
+            try:
+                latest_confirmed = int(status["latestConfirmed"], 16)
+                latest_state = int(status["latestState"], 16)
+            except (TypeError, ValueError) as err:
+                raise ValueError(
+                    f"Malformed epoch fields in cfx_getStatus: {status!r}"
+                ) from err
+
+            if latest_confirmed >= 1 and latest_state >= 1:
+                break
             time.sleep(interval)
         else:
-            raise ConnectionError("Not connected to node")
+            if last_error is not None:
+                raise ConnectionError("Not connected to node") from last_error
+            raise ConnectionError("Node did not reach latestConfirmed >= 1 and latestState >= 1")
         return self._wait_for_embedded_tx_finished()
     
     def _wait_for_embedded_tx_finished(self):
@@ -150,22 +235,29 @@ class LocalNode(BaseNode):
         account = w3.account.from_key(self.secrets[0], w3.cfx.chain_id)
         w3.wallet.add_account(account)
 
-        existing = list(w3.cfx.accounts)
-        if len(existing) >= 10:
-            return
+        target_accounts = 10
+        min_balance = Drip(10**18)
+        fund_amount = 100 * 10**18
+
+        accounts = list(w3.cfx.accounts)
+        for _ in range(target_accounts - len(accounts)):
+            accounts.append(w3.manager.request_blocking("cfx_newAccount", ["123"]))
+
+        managed_accounts = accounts[:target_accounts]
+        for addr in managed_accounts:
+            w3.manager.request_blocking("cfx_unlockAccount", [addr, "123", "0x0"])
 
         nonce = w3.cfx.get_next_nonce(account.address)
         last_tx_hash = None
-        for _ in range(10 - len(existing)):
-            new_addr = w3.manager.request_blocking("cfx_newAccount", ["123"])
-            w3.manager.request_blocking("cfx_unlockAccount", [new_addr, "123", "0x0"])
-            last_tx_hash = w3.cfx.send_transaction({
-                "from": account.address,
-                "to": new_addr,
-                "value": 100 * 10**18,
-                "nonce": nonce,
-            })
-            nonce += 1
+        for addr in managed_accounts:
+            if w3.cfx.get_balance(addr) < min_balance:
+                last_tx_hash = w3.cfx.send_transaction({
+                    "from": account.address,
+                    "to": addr,
+                    "value": fund_amount,
+                    "nonce": nonce,
+                })
+                nonce += 1
 
         if last_tx_hash is not None:
             last_tx_hash.executed()
@@ -196,7 +288,7 @@ class LocalTestnetNode(LocalNode):
                                                         # auto_remove=True,
                                                         volumes=volumes,  # type: ignore
                                                         ports={
-                                                            f"{INTERNAL_PORT}/tcp": f"{TESTNET_HOST_PORT}" # use a different port on host
+                                                            f"{INTERNAL_PORT}/tcp": (LOCAL_HOST, TESTNET_HOST_PORT) # use a different port on host
                                                         })  # type: ignore
             self._wait_for_start()
     

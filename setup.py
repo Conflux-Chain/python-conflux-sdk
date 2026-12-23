@@ -5,7 +5,7 @@ from setuptools import (
     setup,
 )
 
-VERSION = "1.4.4"
+VERSION = "1.5.0"
 DESCRIPTION = 'Python SDK for Conflux network'
 with open('./README.md') as readme:
     long_description = readme.read()
@@ -100,7 +100,7 @@ setup(
     package_data={"conflux_web3": ["contract/metadata/*.json", "py.typed"],
                   "cns": ["py.typed"]},
     url='https://github.com/conflux-chain/python-conflux-sdk',
-    python_requires=">=3.8, <4",
+    python_requires=">=3.10, <4",
     install_requires=[
         "web3==7.15.0",
         "cfx-address>=1.2.4,<1.3.0",
@@ -108,16 +108,12 @@ setup(
         "cfx-utils>=1.0.5,<1.2.0",
         # pyunormalize 18.0.0 breaks web3 7.15.0 ens._normalization NFC(list)
         "pyunormalize<18.0.0",
-        # typing-extensions >=4.14.0 dropped Python 3.8 support
-        "typing-extensions<=4.13.2; python_version < '3.9'",
     ],  # add any additional packages that need to be installed
     # needs to be installed along with your package. Eg: 'caer'
     extras_require=extras_require,
     keywords=['python', 'conflux', 'blockchain'],
     classifiers=[
         'Programming Language :: Python :: 3',
-        'Programming Language :: Python :: 3.8',
-        'Programming Language :: Python :: 3.9',
         'Programming Language :: Python :: 3.10',
         'Programming Language :: Python :: 3.11',
         'Programming Language :: Python :: 3.12',
