@@ -28,6 +28,7 @@ from tests._test_helpers.ENV_SETTING import (
     TESTNET_NODE_NAME,
     LOCAL_HOST,
     INTERNAL_PORT,
+    DEV_VOLUMES,
     VOLUMES,
     TESTNET_HOST_PORT
 )
@@ -114,6 +115,7 @@ class LocalNode(BaseNode):
                                                         name=self._node_name, 
                                                         detach=True, 
                                                         # auto_remove=True,
+                                                        volumes=DEV_VOLUMES,  # type: ignore
                                                         ports={
                                                             f"{INTERNAL_PORT}/tcp": f"{host_port}"
                                                         })  # type: ignore
@@ -122,7 +124,7 @@ class LocalNode(BaseNode):
     @cached_property
     def secrets(self) -> List[str]:
         raw = self._container.exec_run("cat genesis_secret.txt").output.decode("utf-8")  # type: ignore
-        secrets = raw.split("\n")
+        secrets = [line.strip() for line in raw.splitlines() if line.strip()]
         return secrets
     
     def _wait_for_start(self):
@@ -134,26 +136,39 @@ class LocalNode(BaseNode):
         for _ in range(max_try):
             try:
                 status = connect_to_server(self.url)
-                if int(status["epochNumber"], 16) >= 1:
-                    return self._wait_for_embedded_tx_finished()
-                time.sleep(interval)
-            except:
-                time.sleep(interval)
-            # finally:
-            #     time.sleep(interval)
-        raise ConnectionError("Not connected to node")
+                if int(status["latestConfirmed"], 16) >= 1:
+                    break
+            except Exception:
+                pass
+            time.sleep(interval)
+        else:
+            raise ConnectionError("Not connected to node")
+        return self._wait_for_embedded_tx_finished()
     
     def _wait_for_embedded_tx_finished(self):
-        interval = 1
-        max_try = 300
-        # time.sleep(10)
         w3 = Web3(Web3.HTTPProvider(self.url))
         account = w3.account.from_key(self.secrets[0], w3.cfx.chain_id)
-        for _ in range(max_try):
-            if w3.cfx.get_next_nonce(account.address) >= 10:
-                return
-            time.sleep(interval)
-        raise RuntimeError("Exceeds max wait time")
+        w3.wallet.add_account(account)
+
+        existing = list(w3.cfx.accounts)
+        if len(existing) >= 10:
+            return
+
+        nonce = w3.cfx.get_next_nonce(account.address)
+        last_tx_hash = None
+        for _ in range(10 - len(existing)):
+            new_addr = w3.manager.request_blocking("cfx_newAccount", ["123"])
+            w3.manager.request_blocking("cfx_unlockAccount", [new_addr, "123", "0x0"])
+            last_tx_hash = w3.cfx.send_transaction({
+                "from": account.address,
+                "to": new_addr,
+                "value": 100 * 10**18,
+                "nonce": nonce,
+            })
+            nonce += 1
+
+        if last_tx_hash is not None:
+            last_tx_hash.executed()
     
     def exit(self):
         if self._container:

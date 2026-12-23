@@ -22,8 +22,8 @@ extras_require = {
         "setuptools",
         "pydantic>=2.6.0,<3",
         "cfx-address>=1.2.0",
-        "pytest-xdist",
         "pytest-order",
+        "wheel",
         # "py-geth>=3.8.0,<4",
     ],
     'linter': [
@@ -77,13 +77,13 @@ extras_require = {
     ],
 }
 
-extras_require['dev'] = (
+extras_require['dev'] = list(dict.fromkeys(
     extras_require['tester']
     + extras_require['linter']
     + extras_require['docs']
     # + extras_require["ipfs"] ipfs is included in tester
     + extras_require['dev']
-)
+))
 
 
 # Setting up
@@ -100,12 +100,16 @@ setup(
     package_data={"conflux_web3": ["contract/metadata/*.json", "py.typed"],
                   "cns": ["py.typed"]},
     url='https://github.com/conflux-chain/python-conflux-sdk',
+    python_requires=">=3.8, <4",
     install_requires=[
-        "web3==7.11.1",
+        "web3==7.15.0",
         "cfx-address>=1.2.4,<1.3.0",
-        "cfx-account>=1.2.2,<1.3.0", 
+        "cfx-account>=1.2.2,<1.3.0",
         "cfx-utils>=1.0.5,<1.2.0",
-        "typing-extensions<=4.13.2",
+        # pyunormalize 18.0.0 breaks web3 7.15.0 ens._normalization NFC(list)
+        "pyunormalize<18.0.0",
+        # typing-extensions >=4.14.0 dropped Python 3.8 support
+        "typing-extensions<=4.13.2; python_version < '3.9'",
     ],  # add any additional packages that need to be installed
     # needs to be installed along with your package. Eg: 'caer'
     extras_require=extras_require,
@@ -118,6 +122,7 @@ setup(
         'Programming Language :: Python :: 3.11',
         'Programming Language :: Python :: 3.12',
         'Programming Language :: Python :: 3.13',
+        'Programming Language :: Python :: 3.14',
         "Operating System :: MacOS :: MacOS X",
         "Operating System :: Microsoft :: Windows",
     ]

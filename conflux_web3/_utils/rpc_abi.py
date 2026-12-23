@@ -79,7 +79,8 @@ class RPC:
     trace_epoch = RPCEndpoint("trace_epoch")
 
     # debug
-    accounts = RPCEndpoint("accounts")
+    cfx_accounts = RPCEndpoint("cfx_accounts")
+    accounts = cfx_accounts
     
     # txpool
     txpool_nextNonce = RPCEndpoint("txpool_nextNonce")
@@ -93,11 +94,14 @@ TRANSACTION_PARAMS_ABIS = {
     "data": "bytes",
     "gas": "uint",
     "gasPrice": "uint",
+    "maxFeePerGas": "uint",
+    "maxPriorityFeePerGas": "uint",
     "nonce": "uint",
     "value": "uint",
     "chainId": "uint",
     "storageLimit": "uint",
     "epochHeight": "uint",
+    "type": "uint",
 }
 
 # RPC request formatters, parses abi types 
