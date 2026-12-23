@@ -134,9 +134,15 @@ def hook_parse_block_identifier(mod):
 # hooked to is_none_or_zero_address in _web3_hook
 def is_none_or_base_32_zero_address(addr) -> bool:
     EMPTY_ADDR_HEX = "0x" + "00" * 20
+    if not addr:
+        return True
+    if isinstance(addr, (bytes, bytearray)):
+        return bytes(addr) == b"\x00" * 20
+    if isinstance(addr, str) and addr.lower() == EMPTY_ADDR_HEX:
+        return True
     try:
-        return (not addr) or (addr == EMPTY_ADDR_HEX) or (Base32Address.decode(addr)["hex_address"] == EMPTY_ADDR_HEX)
-    except:
+        return Base32Address.decode(addr)["hex_address"] == EMPTY_ADDR_HEX
+    except (ValueError, TypeError):
         return False
 
 @when_imported("ens.utils")
