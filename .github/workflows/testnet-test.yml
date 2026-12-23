@@ -7,25 +7,34 @@ on:
   pull_request:
     branches: [ "dev", "v1"]
 
+concurrency:
+  group: testnet-test-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
 
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.13"]
+        python-version: ["3.14"]
 
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v3
+      uses: actions/setup-python@v5
       with:
         python-version: ${{ matrix.python-version }}
   
     - name: Install dependencies
       run: |
-        pip install ".[dev]"
+        pip install ".[tester]"
     
     - name: Build package
       run: |
