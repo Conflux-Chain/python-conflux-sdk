@@ -47,6 +47,14 @@ if TYPE_CHECKING:
 _PrivateKey = Union[LocalAccount, PrivateKey, str, bytes]
 
 
+def _parse_chain_id(val: Any) -> int:
+    if isinstance(val, int) and not isinstance(val, bool):
+        return val
+    if isinstance(val, str) and val.startswith(("0x", "0X")):
+        return int(val, 16)
+    raise ValueError(f"Invalid chainId in transaction: {val!r}")
+
+
 class Wallet:
     def __init__(self, 
                 account_or_accounts: Union[Iterable[_PrivateKey], _PrivateKey]=[],
@@ -74,7 +82,7 @@ class Wallet:
         self._chain_id = forced_chain_id
         self._accounts_map: Dict[str, LocalAccount] = {}
         
-        if isinstance(account_or_accounts, Iterable):
+        if isinstance(account_or_accounts, Iterable) and not isinstance(account_or_accounts, (str, bytes)):
             for account in account_or_accounts:
                 self.add_account(account)
         else:
@@ -94,7 +102,7 @@ class Wallet:
         the forced chain id of the wallet.
         if set to not None, all account in the wallet will be converted to the corresponding network.
         After that, accounts from incompatible network cannot be added to this wallet,
-        and signing requests from network other than forced_chain_id will be ignored 
+        and signing transactions with a missing or mismatched chainId will raise ValueError.
 
         Parameters
         ----------
@@ -148,6 +156,16 @@ class Wallet:
                     return (method, params)
             
             account = self[transaction["from"]]
+            if self._chain_id is not None:
+                if transaction.get("chainId") is None:
+                    raise ValueError(
+                        f"Transaction missing chainId; wallet enforces forced_chain_id={self._chain_id}"
+                    )
+                tx_chain_id = _parse_chain_id(transaction["chainId"])
+                if tx_chain_id != self._chain_id:
+                    raise ValueError(
+                        f"Transaction chainId {tx_chain_id} does not match wallet forced_chain_id {self._chain_id}"
+                    )
             raw_tx = account.sign_transaction(transaction).raw_transaction
             # because param formatting has been done before middleware process
             # we do the param formatting manually
@@ -155,6 +173,17 @@ class Wallet:
         middleware = ConfluxWeb3Middleware(w3)
         middleware.request_processor = request_processor
         return middleware
+
+    def _normalize_lookup_key(self, address: str) -> str:
+        if self._chain_id is None:
+            return normalize_to(address, None)
+        try:
+            decoded = Base32Address.decode(address)
+        except (ValueError, TypeError) as err:
+            raise KeyError(address) from err
+        if decoded["network_id"] != self._chain_id:
+            raise KeyError(address)
+        return Base32Address(decoded["hex_address"], self._chain_id, verbose=False)
 
     def add_account(self, account: _PrivateKey):
         local_account = self.normalize_private_key_to_account(account)
@@ -168,10 +197,7 @@ class Wallet:
             self.add_account(account)
     
     def __getitem__(self, address: str) -> LocalAccount:
-        if self._chain_id is None:
-            return self._accounts_map[normalize_to(address, None)]
-        else:
-            return self._accounts_map[address]
+        return self._accounts_map[self._normalize_lookup_key(address)]
     
     def __contains__(self, address: str) -> bool:
         try:
@@ -181,10 +207,7 @@ class Wallet:
             return False
     
     def pop(self, address: str) -> LocalAccount:
-        if self._chain_id is None:
-            return self._accounts_map.pop(normalize_to(address, None))
-        else:
-            return self._accounts_map.pop(address)
+        return self._accounts_map.pop(self._normalize_lookup_key(address))
 
 
 def construct_sign_and_send_raw_middleware(
