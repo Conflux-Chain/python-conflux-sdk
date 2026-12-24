@@ -72,3 +72,32 @@ def test_custom_method_disallowlist_skips_retry():
         with pytest.raises(Timeout):
             provider._make_request(RPC.cfx_getBalance, b"{}")
         assert mock_post.call_count == 1
+
+
+def test_upstream_exception_retry_configuration_supported():
+    from web3.providers.rpc.utils import ExceptionRetryConfiguration
+    from conflux_web3.providers.rpc import HTTPProvider
+
+    cfg = ExceptionRetryConfiguration(
+        errors=(Timeout,),
+        retries=3,
+        backoff_factor=0.0,
+        method_allowlist=["cfx_getBalance"],
+    )
+    provider = HTTPProvider(
+        "http://127.0.0.1:12537",
+        exception_retry_configuration=cfg,
+    )
+    with patch.object(
+        provider._request_session_manager, "make_post_request", side_effect=Timeout
+    ) as mock_post:
+        with pytest.raises(Timeout):
+            provider._make_request(RPC.cfx_getBalance, b"{}")
+        assert mock_post.call_count == 3
+
+    with patch.object(
+        provider._request_session_manager, "make_post_request", side_effect=Timeout
+    ) as mock_post:
+        with pytest.raises(Timeout):
+            provider._make_request(RPC.cfx_getStatus, b"{}")
+        assert mock_post.call_count == 1
