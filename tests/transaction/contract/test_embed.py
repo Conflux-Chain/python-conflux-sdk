@@ -14,6 +14,24 @@ class TestEmbeddedContractMetadata:
         assert isinstance(admin_contract_metadata["abi"], list)
         assert isinstance(admin_contract_metadata, dict)
 
+    def test_get_contract_metadata_unknown_chain_id(self):
+        import pytest
+        from conflux_web3.exceptions import DeploymentInfoNotFound
+
+        metadata = get_contract_metadata("cUSDT", chain_id=8843, with_deployment_info=None)
+        assert "abi" in metadata
+        assert "address" not in metadata
+
+        metadata_no_chain = get_contract_metadata("cUSDT", chain_id=None, with_deployment_info=None)
+        assert "abi" in metadata_no_chain
+        assert "address" not in metadata_no_chain
+
+        with pytest.raises(DeploymentInfoNotFound):
+            get_contract_metadata("cUSDT", chain_id=8843, with_deployment_info=True)
+
+        with pytest.raises(ValueError):
+            get_contract_metadata("cUSDT", chain_id=None, with_deployment_info=True)
+
     def test_contract_from_metadata(self, w3: Web3, use_testnet: bool):
         admin_contract = w3.cfx.contract(**get_contract_metadata("AdminControl"))
         assert admin_contract.abi
