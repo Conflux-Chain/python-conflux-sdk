@@ -1,5 +1,6 @@
 from hexbytes import HexBytes
 import pytest
+from web3.exceptions import Web3RPCError
 from conflux_web3 import Web3
 from conflux_web3.types import Base32Address, Drip
 from tests._test_helpers.type_check import TypeValidator
@@ -57,8 +58,21 @@ class TestAccountQuery:
             pass
         
     
-    def test_get_storage_root(self, w3: Web3, contract_address: Base32Address):
-        root = w3.cfx.get_storage_root(contract_address, w3.cfx.epoch_number_by_tag("latest_state"))
+    def test_get_storage_root(self, w3: Web3, contract_address: Base32Address, use_testnet: bool):
+        try:
+            root = w3.cfx.get_storage_root(contract_address, w3.cfx.epoch_number_by_tag("latest_state"))
+        except Web3RPCError as err:
+            error = (err.rpc_response or {}).get("error")
+            if (
+                use_testnet
+                and isinstance(error, dict)
+                and error.get("code") == -32016
+                and "freshly synced snapshot" in str(error.get("message", ""))
+            ):
+                pytest.skip(
+                    f"testnet node does not support get_storage_root on freshly synced snapshot: {error.get('message')}"
+                )
+            raise
         TypeValidator.validate_typed_dict(root, "StorageRoot")
         
         # TODO: check RPC work pattern
