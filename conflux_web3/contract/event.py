@@ -58,6 +58,7 @@ from web3.exceptions import (
     InvalidEventABI,
     LogTopicError,
     MismatchedABI,
+    Web3TypeError,
 )
 
 from cfx_address import (
@@ -82,6 +83,7 @@ from conflux_web3._utils.decorators import (
 
 if TYPE_CHECKING:
     from conflux_web3 import Web3
+
 
 class ConfluxContractEvent(ContractEvent):
     
@@ -183,36 +185,43 @@ class ConfluxContractEvent(ContractEvent):
         from_epoch: Optional[EpochNumberParam] = None,
         to_epoch: Optional[EpochNumberParam] = None,
         block_hashes: Optional[Sequence[HexBytes]] = None,
-        address: Optional[Union[Base32Address, Sequence[Base32Address]]]=None
+        address: Optional[Union[Base32Address, Sequence[Base32Address]]] = None,
     ) -> Sequence[EventData]:
         """
-        _summary_
+        Query and decode event logs via ``cfx_getLogs``.
 
-        Parameters
-        ----------
-        argument_filters : Optional[Dict[str, Any]], optional
-            _description_, by default None
-        from_epoch : Optional[EpochNumberParam], optional
-            _description_, by default None
-        to_epoch : Optional[EpochNumberParam], optional
-            _description_, by default None
-        block_hashes : Optional[Sequence[HexBytes]], optional
-            _description_, by default None
-        address : Optional[Union[Base32Address, Sequence[Base32Address]]], optional
-            _description_, by default None
+        Defaults ``address`` to the bound contract's ``self.address``. On an
+        unbound contract, ``address`` must be passed explicitly.
+        """
+        effective_address = address if address is not None else self.address
+        if effective_address is None:
+            raise Web3TypeError(
+                "This method can be only called on an instated contract with an "
+                "address, or with an explicit address parameter"
+            )
 
-        Returns
-        -------
-        Iterable[EventData]
-            _description_
-        """        
+        if isinstance(effective_address, (str, bytes)):
+            filter_address: Union[Base32Address, Sequence[Base32Address]] = (
+                Base32Address(effective_address)
+            )
+        elif isinstance(effective_address, Iterable):
+            normalized_addresses = [Base32Address(addr) for addr in effective_address]
+            if not normalized_addresses:
+                raise ValueError("address sequence cannot be empty")
+            filter_address = normalized_addresses
+        else:
+            raise Web3TypeError(
+                "Expected address to be a Base32Address or a sequence of "
+                f"Base32Address, got {type(effective_address).__name__}"
+            )
+
         topics = self.get_filter_topics(argument_filters)
         filter_params = {
             "blockHashes": block_hashes,
             "fromEpoch": from_epoch,
             "toEpoch": to_epoch,
             "topics": topics,
-            "address": address
+            "address": filter_address,
         }
         logs = self.w3.cfx.get_logs(filter_params)
         return tuple(
