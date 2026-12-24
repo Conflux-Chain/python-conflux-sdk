@@ -159,10 +159,17 @@ def get_contract_metadata(
         # }
         elif isinstance(address_info, dict):
             if not chain_id:
-                raise ValueError(f"{contract_name}'s deployment info varies with different chain id, chain id should be specified")
+                if with_deployment_info is True:
+                    raise ValueError(
+                        f"{contract_name}'s deployment info varies with different chain id, chain id should be specified"
+                    )
+                return metadata
             if with_deployment_info and (chain_id not in address_info):
-                raise DeploymentInfoNotFound(f"Deployment info for {contract_name} of chain id {chain_id} not found")
-            metadata["address"] = address_info[chain_id]
+                raise DeploymentInfoNotFound(
+                    f"Deployment info for {contract_name} of chain id {chain_id} not found"
+                )
+            if chain_id in address_info:
+                metadata["address"] = address_info[chain_id]
         else:
             raise Exception("unexpected error")
     return metadata
