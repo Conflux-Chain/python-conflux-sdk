@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -14,6 +15,9 @@ from eth_abi.codec import (
 )
 from web3 import (
     Web3 as OriWeb3
+)
+from web3.exceptions import (
+    ProviderConnectionError,
 )
 from web3.providers.base import (
     BaseProvider,
@@ -199,13 +203,33 @@ class Web3(OriWeb3):
     def wallet(self) -> "Wallet":
         return self.middleware_onion.get("wallet", None) # type: ignore
     
-    def is_connected(self) -> bool:
+    def is_connected(self, show_traceback: bool = False) -> bool:
         try:
             response = self.provider.make_request(RPCEndpoint("cfx_clientVersion"), [])
-        except OSError:
+        except OSError as e:
+            if show_traceback:
+                raise ProviderConnectionError(
+                    f"Problem connecting to provider with error: {type(e)}: {e}"
+                ) from e
             return False
 
-        assert response["jsonrpc"] == "2.0" # type: ignore
-        assert "error" not in response # type: ignore
+        if not isinstance(response, Mapping):
+            if show_traceback:
+                raise ProviderConnectionError(
+                    f"Invalid response received from provider: {response}"
+                )
+            return False
 
-        return True
+        if "error" in response:
+            if show_traceback:
+                raise ProviderConnectionError(
+                    f"Error received from provider: {response}"
+                )
+            return False
+
+        if response.get("jsonrpc") == "2.0":
+            return True
+        else:
+            if show_traceback:
+                raise ProviderConnectionError(f"Bad jsonrpc version: {response}")
+            return False
