@@ -79,7 +79,9 @@ class HTTPProvider(OriHTTPProvider):
         if (
             self.exception_retry_configuration is not None
             and check_if_retry_on_failure(
-                method, self.exception_retry_configuration.method_allowlist
+                method,
+                self.exception_retry_configuration.method_allowlist,
+                self.exception_retry_configuration.method_disallowlist,
             )
         ):
             for i in range(self.exception_retry_configuration.retries):

@@ -48,3 +48,27 @@ def test_default_exception_no_retry(w3: Web3):
         with pytest.raises(Timeout):
             w3.cfx.send_raw_transaction("0x")
         assert make_post_request_mock.call_count == 1  # only once
+
+
+def test_custom_method_disallowlist_skips_retry():
+    from conflux_web3.providers.rpc import (
+        ConfluxExceptionRetryConfiguration,
+        HTTPProvider,
+    )
+
+    cfg = ConfluxExceptionRetryConfiguration(
+        errors=(Timeout,),
+        retries=3,
+        backoff_factor=0.0,
+        method_disallowlist=["cfx_getBalance"],
+    )
+    provider = HTTPProvider(
+        "http://127.0.0.1:12537",
+        exception_retry_configuration=cfg,
+    )
+    with patch.object(
+        provider._request_session_manager, "make_post_request", side_effect=Timeout
+    ) as mock_post:
+        with pytest.raises(Timeout):
+            provider._make_request(RPC.cfx_getBalance, b"{}")
+        assert mock_post.call_count == 1
