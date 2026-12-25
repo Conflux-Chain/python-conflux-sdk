@@ -103,8 +103,8 @@ setup(
     python_requires=">=3.10, <4",
     install_requires=[
         "web3==7.15.0",
-        "cfx-address>=1.2.4,<1.3.0",
-        "cfx-account>=1.2.2,<1.3.0",
+        "cfx-address>=1.3.0,<2",
+        "cfx-account>=1.3.0,<2",
         "cfx-utils>=1.0.5,<1.2.0",
         # pyunormalize 18.0.0 breaks web3 7.15.0 ens._normalization NFC(list)
         "pyunormalize<18.0.0",
