@@ -1,5 +1,15 @@
 # Change Logs
 
+## 1.5.0
+
+* chore: bump web3.py to 7.15.0, require Python >=3.10, and support Python 3.10–3.14 (#76)
+* chore: bump cfx-address and cfx-account requirements to >=1.3.0,<2 (#85)
+* fix(wallet): enforce forced_chain_id on signing, accept single private key, and normalize address lookups (#78)
+* fix(contract): default event get_logs address filter to contract address (#77)
+* fix(contract): handle unknown or omitted chain_id in get_contract_metadata (#84)
+* fix(providers): pass method_disallowlist to HTTPProvider retry check (#80)
+* fix: align Web3.is_connected with upstream show_traceback and remove bare asserts (#82)
+
 ## 1.4.4
 
 * chore: pin typing-extensions to 4.13.2
