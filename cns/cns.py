@@ -99,7 +99,16 @@ class CNS(ENS):
     
     def address(self, name: str) -> Union[Base32Address, None]:
         address = self._resolve(name, "addr")
-        return cast(Base32Address, address)
+        if is_none_or_zero_address(address):
+            return None
+        if isinstance(address, Base32Address):
+            return address
+        return Base32Address(
+            address,
+            self.w3.cfx.chain_id,
+            verbose=True,
+            _ignore_invalid_type=True,
+        )
     
     def owner(self, name: str, wrapped: bool=False) -> Base32Address:
         """
